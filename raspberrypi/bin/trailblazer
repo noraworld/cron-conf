@@ -61,9 +61,7 @@ main() {
 
   quotarget_force_retry_flag="false"
 
-  if ! echo "$IGNORE" | grep -Eq "(^|,)daemon(,|$)" &&
-     [ "$(systemctl is-active --user observe-"$quotarget_service"-conf)" != "inactive" ]
-  then
+  if [ "$(daemon_inactive)" = "false" ]; then
     echo "The daemon is not inactive." >&2
     exit 1
   fi
@@ -149,6 +147,33 @@ main() {
   else
     echo "Accomplished!!"
   fi
+}
+
+daemon_inactive() {
+  # assumes any daemon is inactive if the word 'daemon' is included in the option '--ignore'
+  if echo "$IGNORE" | grep -Eq "(^|,)daemon(,|$)"; then
+    echo "true"
+    return
+  fi
+
+  if [ "$quotarget_service"                                             != "upstream" ] &&
+     [ "$(systemctl is-active --user observe-"$quotarget_service"-conf)" = "inactive" ]
+  then
+    echo "true"
+    return
+  fi
+
+  if [ "$quotarget_service"                                             = "upstream" ] &&
+     [ "$(systemctl is-active --user observe-adguard-upstream-conf)"    = "inactive" ] &&
+     [ "$(systemctl is-active --user observe-cloudflare-upstream-conf)" = "inactive" ] &&
+     [ "$(systemctl is-active --user observe-nordvpn-upstream-conf)"    = "inactive" ] &&
+     [ "$(systemctl is-active --user observe-superman-upstream-conf)"   = "inactive" ]
+  then
+    echo "true"
+    return
+  fi
+
+  echo "false"
 }
 
 # @getoptions
