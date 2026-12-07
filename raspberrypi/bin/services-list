@@ -14,9 +14,6 @@ ALL_OBSERVERS="observe-deregulated-superman-conf observe-deregulated-superman-al
 #
 # WARNING:
 #   Deleting Discipline will prevent auto-git-pull from updating the changes even during the morning (bonus period.)
-#
-# MEMO:
-#   It may be OK to add Netflix to general services list (it is needed to resolve the buggy behavior related to the VPN first)
 GENERAL_SERVICES="discipline"
 GENERAL_NAMES="discipline"
 GENERAL_PATHS="$TOGGLE_DIR/discipline.conf"
