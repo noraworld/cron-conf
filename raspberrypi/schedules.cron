@@ -577,7 +577,7 @@ NON_ROOT_USER=ubuntu
 
 
 # YouTube Music
-*/20   0-7    * * * scheduler youtube-music deny --soft
+*/15   0-7    * * * scheduler youtube-music deny --soft
 #
 */20   8-23   * * * scheduler youtube-music deny --soft
 # */1    0-7    * * * scheduler youtube-music deny --soft
