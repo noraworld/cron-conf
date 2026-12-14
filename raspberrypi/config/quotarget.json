@@ -6,7 +6,7 @@
         "task_personal": "INHERIT .\"superman-accessories\".qtg0000.scraping_by.task_personal",
         "tick_personal": "INHERIT .superman.qtg0000.scraping_by.tick_personal",
         "todo_work": "INHERIT .\"superman-accessories\".qtg0000.scraping_by.todo_work",
-        "task_work": "ticksum 心構え ゲート・アルファ ゲート・ベータ ゲート・ガンマ ゲート・デルタ ゲート・イプシロン ゲート・ゼータ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only --fall-through || ticksum 健全閲覧宣言 --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only"
+        "task_work": "ticksum 心構え ゲート・アルファ ゲート・ベータ ゲート・ガンマ ゲート・デルタ ゲート・イプシロン ゲート・ゼータ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only --fall-through || ticksum コード・アルファ コード・ブラボー --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only"
       }
     },
     "qtg0100": {
@@ -114,7 +114,7 @@
         "task_personal": "INHERIT .\"superman-accessories\".qtg0000.scraping_by.task_personal",
         "tick_personal": "INHERIT .\"youtube-alternative\".qtg0000.scraping_by.tick_personal",
         "todo_work": "INHERIT .\"superman-accessories\".qtg0000.scraping_by.todo_work",
-        "task_work": "ticksum 心構え ゲート・アルファ ゲート・ベータ ゲート・ガンマ ゲート・デルタ ゲート・イプシロン ゲート・ゼータ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only --fall-through || ticksum 健全閲覧宣言 --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only"
+        "task_work": "ticksum 心構え ゲート・アルファ ゲート・ベータ ゲート・ガンマ ゲート・デルタ ゲート・イプシロン ゲート・ゼータ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only --fall-through || ticksum コード・アルファ コード・ブラボー --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only"
       }
     },
     "qtg1300": {
@@ -878,7 +878,7 @@
         "task_personal": "echo 1",
         "tick_personal": "ticksum 心構え --main-repo noraworld/reserved-diary --template-repo noraworld/diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only",
         "todo_work": "echo 1",
-        "task_work": "ticksum 心構え ゲート・アルファ ゲート・ベータ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only --fall-through || ticksum 健全閲覧宣言 --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only"
+        "task_work": "ticksum 心構え ゲート・アルファ ゲート・ベータ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only --fall-through || ticksum コード・アルファ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only"
       }
     },
     "qtg0100": {
@@ -1750,7 +1750,7 @@
         "task_personal": "echo 1",
         "tick_personal": "ticksum 心構え --main-repo noraworld/reserved-diary --template-repo noraworld/diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only",
         "todo_work": "echo 1",
-        "task_work": "ticksum 心構え ゲート・アルファ ゲート・ベータ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only --fall-through || ticksum 健全閲覧宣言 --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only"
+        "task_work": "ticksum 心構え ゲート・アルファ ゲート・ベータ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only --fall-through || ticksum コード・アルファ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only"
       }
     },
     "qtg0100": {
@@ -5892,7 +5892,7 @@
         "task_personal": "echo 1",
         "tick_personal": "ticksum 瞑想 ワークアウト 発音練習 単語学習 --main-repo noraworld/reserved-diary --template-repo noraworld/diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only",
         "todo_work": "echo 1",
-        "task_work": "ticksum 心構え ゲート・アルファ ゲート・ベータ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only --fall-through || ticksum 健全閲覧宣言 --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only"
+        "task_work": "ticksum 心構え ゲート・アルファ ゲート・ベータ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only --fall-through || ticksum コード・アルファ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only"
       }
     },
     "qtg0100": {
@@ -6546,7 +6546,7 @@
         "task_personal": "echo 1",
         "tick_personal": "ticksum 瞑想 ワークアウト 発音練習 単語学習 読書 --main-repo noraworld/reserved-diary --template-repo noraworld/diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only",
         "todo_work": "echo 1",
-        "task_work": "ticksum 心構え ゲート・アルファ ゲート・ベータ ゲート・ガンマ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only --fall-through || ticksum 健全閲覧宣言 --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only"
+        "task_work": "ticksum 心構え ゲート・アルファ ゲート・ベータ ゲート・ガンマ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only --fall-through || ticksum コード・アルファ --main-repo noraworld/private-diary --template-repo noraworld/private-diary-templates --pass-stamp 1 --fail-stamp -1 $force $cache_only"
       }
     },
     "qtg0100": {
