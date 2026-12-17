@@ -110,7 +110,7 @@
     },
     "qtg1200": {
       "scraping_by": {
-        "todo_personal": "INHERIT .youtube.qtg1900.scraping_by.todo_personal",
+        "todo_personal": "INHERIT .youtube.qtg0000.scraping_by.todo_personal",
         "task_personal": "INHERIT .\"superman-accessories\".qtg0000.scraping_by.task_personal",
         "tick_personal": "INHERIT .\"youtube-alternative\".qtg0000.scraping_by.tick_personal",
         "todo_work": "INHERIT .\"superman-accessories\".qtg0000.scraping_by.todo_work",
