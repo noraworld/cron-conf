@@ -553,7 +553,9 @@ NON_ROOT_USER=ubuntu
 
 # YouTube
 */15 0-7         * * * scheduler youtube deny --soft
-*/30 10-19,22-23 * * * scheduler youtube deny --soft
+*/30 10-19       * * * scheduler youtube deny --soft
+#
+# */30 10-19,22-23 * * * scheduler youtube deny --soft
 #
 # */30   10-19  * * * scheduler youtube deny --soft
 # */20   22     * * * scheduler youtube deny --soft
