@@ -8,6 +8,8 @@ _services() {
 
 _arguments -s \
   '--dry-run[just show the success message instead of unlocking the services]' \
+  '(--cancel-if-already-unlocked)--continue-if-already-unlocked[continue without prompting if a service is already unlocked]' \
+  '(--continue-if-already-unlocked)--cancel-if-already-unlocked[cancel without prompting if a service is already unlocked]' \
   '--force[get content from APIs even if cache exists]' \
   '--force-retry[perform without force option first, then execute with force option if the first attempt fails]' \
   '--interval[wait for the given number of seconds each time (unlock)]' \
