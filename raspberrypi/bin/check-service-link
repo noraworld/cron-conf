@@ -48,11 +48,11 @@ esac
 printf '\033[33m%s: %s\033[0m\n' "$path" "$message"
 case "$option" in
   --yes)
-    printf 'Continuing because --yes was specified.\n'
+    printf 'Continuing as requested.\n'
     exit 0
     ;;
   --no)
-    printf 'Canceled because --no was specified.\n'
+    printf 'Canceled as requested.\n'
     exit 1
     ;;
 esac
