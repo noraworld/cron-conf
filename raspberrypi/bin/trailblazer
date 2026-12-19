@@ -21,6 +21,20 @@ main() {
     quotarget_service="$services"
   fi
 
+  for service in $services; do
+    case "$service" in
+      all) targets=$(services-list service all) ;;
+      upstream) targets="superman-upstream adguard-upstream" ;;
+      gmail) targets="chime" ;;
+      *) targets=$service ;;
+    esac
+
+    [ -n "$targets" ] || exit 1
+    for target in $targets; do
+      check-service-link "$target" || exit "$?"
+    done
+  done
+
   sleep_interval=5
   if [ "$SLEEP" != "" ]; then
     sleep_interval="$SLEEP"
