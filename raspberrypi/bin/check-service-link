@@ -1,0 +1,37 @@
+#!/bin/sh
+
+if [ "$#" -ne 1 ] || [ -z "$1" ]; then
+  printf 'Usage: %s SERVICE\n' "$0" >&2
+  exit 2
+fi
+
+# Check the output because services-list can return 1 even on a successful lookup.
+expected=$(services-list existence "$1")
+path=$(services-list path "$1")
+if [ -z "$path" ]; then
+  printf 'Could not determine the path for %s.\n' "$1" >&2
+  exit 2
+fi
+
+case "$expected" in
+  true)
+    [ -L "$path" ] && exit 0
+    message='The symbolic link does not exist.'
+    ;;
+  false)
+    [ -L "$path" ] || exit 0
+    message='The symbolic link already exists.'
+    ;;
+  *)
+    printf 'Could not determine the expected state for %s.\n' "$1" >&2
+    exit 2
+    ;;
+esac
+
+printf '\033[33m%s: %s\033[0m\n' "$path" "$message"
+printf 'Are you sure you want to continue? [y/N]: '
+IFS= read -r answer || exit 1
+case "$answer" in
+  [yY]|[yY][eE][sS]) exit 0 ;;
+  *) exit 1 ;;
+esac
