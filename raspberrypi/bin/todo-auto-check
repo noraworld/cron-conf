@@ -60,7 +60,12 @@ main() {
 
   mkdir -p "${CHECK_FILE%/*}"
   exec 9>>"$CHECK_FILE.lock"
-  flock -n 9 || die "cannot acquire lock for $MAIN_REPO"
+  if ! flock -n 9; then
+    [ -n "${TRAILBLAZER_TODO_DATE:-}" ] || die "cannot acquire lock for $MAIN_REPO"
+    # Let the running job finish. The caller verifies that it replaced today's cache.
+    flock -w 15 9 || die "timed out waiting for $MAIN_REPO"
+    return 0
+  fi
   check_interval
 
   # The repo lock excludes active runs. Only remove our own leftover workdirs.
@@ -77,6 +82,10 @@ main() {
     cache_time=$(date +%s)
   fi
   get_issue > "$work/original"
+  if [ -n "${TRAILBLAZER_TODO_DATE:-}" ]; then
+    [ "$(jq -r .title "$work/original")" = "$TRAILBLAZER_TODO_DATE" ] ||
+      die "open issue for $MAIN_REPO does not match $TRAILBLAZER_TODO_DATE"
+  fi
   find_links
   check_comments
   cache_file=

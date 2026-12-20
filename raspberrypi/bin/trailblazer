@@ -112,8 +112,7 @@ main() {
             sleep "10"
           fi
 
-          accomplished=$(quotarget --timeframe "$tf" --service $quotarget_service $quotarget_force $quotarget_cache_only)
-          [ "$?" != "0" ] && exit 1
+          accomplished=$(run_quotarget) || exit 1
 
           break
         fi
@@ -174,6 +173,31 @@ main() {
   else
     echo "Accomplished!!"
   fi
+}
+
+# Scope refreshed bodies to one forced evaluation, including fall-through checks.
+run_quotarget() {
+  set -- --timeframe "$tf" --service "$quotarget_service"
+  [ -z "$quotarget_force" ] || set -- "$@" "$quotarget_force"
+  [ -z "$quotarget_cache_only" ] || set -- "$@" "$quotarget_cache_only"
+  if [ -z "$quotarget_force" ] || [ -n "$quotarget_cache_only" ]; then
+    quotarget "$@"
+    return
+  fi
+
+  TRAILBLAZER_TODO_DIR=$(mktemp -d /dev/shm/trailblazer.XXXXXXXXXX) || return 1
+  export TRAILBLAZER_TODO_DIR
+  trap 'rm -rf "$TRAILBLAZER_TODO_DIR"' EXIT
+  trap 'exit 1' HUP INT TERM
+  result=$(quotarget "$@") || return 1
+  # Some strategies turn a failed todo-cache pipeline into a numeric result.
+  for pending in "$TRAILBLAZER_TODO_DIR"/*.pending; do
+    if [ -e "$pending" ]; then
+      echo "error: could not refresh tasks, aborting unlock" >&2
+      return 1
+    fi
+  done
+  printf '%s\n' "$result"
 }
 
 daemon_inactive() {
