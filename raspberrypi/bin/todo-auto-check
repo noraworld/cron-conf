@@ -13,19 +13,19 @@ die() {
 }
 
 usage() {
-  die "usage: todo-auto-check --main-repo owner/repo --template-repo owner/repo [--force]"
+  die "usage: todo-auto-check --main-repo owner/repo --template-repo owner/repo [--force] [--debug]"
 }
 
 parse() {
   MAIN_REPO=
   TEMPLATE_REPO=
   FORCE=0
+  DEBUG=0
   while [ "$#" -gt 0 ]; do
-    if [ "$1" = "--force" ]; then
-      FORCE=1
-      shift
-      continue
-    fi
+    case "$1" in
+      --force) FORCE=1; shift; continue ;;
+      --debug) DEBUG=1; shift; continue ;;
+    esac
     [ "$#" -ge 2 ] || usage
     case "$2" in
       *[!A-Za-z0-9_./-]*|*/*/*|/*|*/|*/.|*/..) die "invalid repository: $2" ;;
@@ -145,7 +145,18 @@ update_issue() {
   number=$(jq -r .number "$work/original")
   get_issue > "$work/current"
   cmp -s "$work/original" "$work/current" || die "$MAIN_REPO#$number changed during processing, skipping update"
-  ghc issue edit "$number" --repo "$MAIN_REPO" --body-file "$work/body"
+  ghc issue edit "$number" --repo "$MAIN_REPO" --body-file "$work/body" > "$work/edit-output"
+  if [ "$DEBUG" -eq 1 ]; then
+    # Checking off tasks never inserts or removes lines.
+    jq -r --rawfile body "$work/body" '
+      ($body | split("\n")) as $updated |
+      range(length) as $i |
+      select(.[$i].line != $updated[$i]) |
+      $updated[$i]
+    ' "$work/lines"
+  else
+    cat "$work/edit-output"
+  fi
 }
 
 main "$@"
