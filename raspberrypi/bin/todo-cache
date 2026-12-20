@@ -19,6 +19,10 @@ main() {
 
   filepath="$CACHE_BASE_PATH/$(echo "$REPO" | sed 's#.*/##' | tr '-' '_')/$DATE"
 
+  # Recheck freshness after waiting for todo-auto-check or another cache reader.
+  exec 8>>"$filepath.lock"
+  flock 8
+
   if [ -e "$filepath" ] && [ "$CACHE_ONLY" = "1" ]; then
     [ "$DEBUG" = "1" ] && echo "info: ignore check interval and use cache anyway because --cache-only is specified" >&2
     tail -n +4 "$filepath"

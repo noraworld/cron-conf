@@ -68,13 +68,17 @@ main() {
   get_issue > "$work/original"
   find_links
   check_comments
+  cache_file=
+  if [ "$UPDATE_CACHE" -eq 1 ]; then
+    lock_cache
+  fi
   if [ -s "$work/checked" ]; then
     update_issue
-    if [ "$UPDATE_CACHE" -eq 1 ]; then
+    if [ -n "$cache_file" ]; then
       cache_time=$(date +%s)
     fi
   fi
-  if [ "$UPDATE_CACHE" -eq 1 ]; then
+  if [ -n "$cache_file" ]; then
     update_cache
   fi
 
@@ -179,28 +183,43 @@ update_issue() {
   fi
 }
 
-update_cache() (
+lock_cache() {
   # The open issue can roll over slightly before or after the usual 08:00 cutoff.
   title=$(jq -r .title "$work/original")
   if ! printf '%s\n' "$title" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' ||
      [ "$(date -d "$title" +%F 2>/dev/null)" != "$title" ]; then
     printf 'warning: invalid issue date for %s, skipping cache update\n' "$MAIN_REPO" >&2
-    exit 0
+    return 0
   fi
 
+  # Hold the same lock as todo-cache through the final issue check and both writes.
+  dir="$CACHE_BASE_PATH/$repo_name"
+  mkdir -p "$dir"
+  cache_file="$dir/$title"
+  exec 8>>"$cache_file.lock"
+  flock 8
+}
+
+update_cache() (
   # Match todo-cache's header and single trailing newline.
   if [ -f "$work/body" ]; then
     content=$(cat "$work/body")
   else
+    # Another reader may have refreshed the cache during the comment checks.
+    # Prefer its copy on ties because timestamps have only second precision.
+    if [ -f "$cache_file" ]; then
+      cached_at=$(awk 'NR == 2 && /^[0-9]+$/ { print; exit }' "$cache_file")
+      if [ "${cached_at:-0}" -ge "$cache_time" ]; then
+        exit 0
+      fi
+    fi
     content=$(jq -r .body "$work/original")
   fi
-  dir="$CACHE_BASE_PATH/$repo_name"
-  mkdir -p "$dir"
   tmp=$(mktemp "$dir/.$title.XXXXXX")
   trap 'rm -f "$tmp"' EXIT
   trap 'exit 1' HUP INT TERM
   printf '%s\n' '---' "$cache_time" '---' "$content" > "$tmp"
-  mv -fT "$tmp" "$dir/$title"
+  mv -fT "$tmp" "$cache_file"
 )
 
 main "$@"
