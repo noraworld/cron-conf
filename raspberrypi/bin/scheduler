@@ -915,6 +915,8 @@ periodic() {
   # Auto-update cron conf
   cron-apply perform
 
+  auto_check_todos &
+
   # Auto-update specific Git repositories
   #
   # While this script doesn't take effect while "git pull" is disabled by "observe-firewall",
@@ -967,6 +969,23 @@ periodic() {
   #   Moved to 'recurrent()' temporarily because the SSH daemon is sometimes down for whatever reason and it's annoying
   #   that persists 30 minutes long when this command is performed here...
   # daemon-health --daemons "ssh" --daemon-restart-threshold 3 --reboot-threshold 5 --check-delay 10
+}
+
+auto_check_todos() {
+  todo-auto-check \
+    --main-repo noraworld/reserved-diary \
+    --template-repo noraworld/diary-templates \
+    --update-cache --quiet
+
+  todo-auto-check \
+    --main-repo noraworld/private-diary \
+    --template-repo noraworld/private-diary-templates \
+    --update-cache --quiet
+
+  todo-auto-check \
+    --main-repo noraworld/daily-report \
+    --template-repo noraworld/daily-report-templates \
+    --update-cache --quiet
 }
 
 snorlax() {
