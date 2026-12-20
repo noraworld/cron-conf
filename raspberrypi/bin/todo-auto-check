@@ -6,6 +6,7 @@ GHC_FROM="$(basename "$0") $*"
 export GHC_FROM
 
 CHECK_INTERVAL=1800
+GRAPHQL_BATCH_SIZE=50
 CACHE_BASE_PATH="/home/ubuntu/workspace/log/pi/tmp/todo_caches"
 
 die() {
@@ -153,26 +154,79 @@ find_links() {
 }
 
 check_comments() {
+  issue_count=0
   request_count=0
+  points=0
   : > "$work/checked"
   : > "$work/failed"
+  : > "$work/batch"
   while IFS= read -r issue && IFS= read -r line; do
     if [ "$DEBUG" -eq 1 ]; then
-      request_count=$((request_count + 1))
       printf '%s\n' "$line"
     fi
-    if count=$(ghc api "repos/$issue" --jq .comments); then
-      case "$count" in
-        0) continue ;;
-        ''|*[!0-9]*) ;;
-        *) printf '%s\n' "$issue" >> "$work/checked"; continue ;;
-      esac
+    printf '%s\n' "$issue" >> "$work/batch"
+    issue_count=$((issue_count + 1))
+    if [ $((issue_count % GRAPHQL_BATCH_SIZE)) -eq 0 ]; then
+      check_batch
+      : > "$work/batch"
     fi
-    printf 'https://github.com/%s\n' "$issue" >> "$work/failed"
   done < "$work/links"
-  if [ "$DEBUG" -eq 1 ]; then
-    printf 'Total linked issue requests: %d\n' "$request_count"
+  if [ -s "$work/batch" ]; then
+    check_batch
   fi
+  if [ "$DEBUG" -eq 1 ]; then
+    printf 'Total linked issues: %d\n' "$issue_count"
+    printf 'Total API requests: %d\n' "$request_count"
+    printf 'Total GraphQL points: %s\n' "$points"
+  fi
+}
+
+check_batch() {
+  # Only digits from the issue URL enter the query. Pass repository names as variables.
+  selections=$(awk -F/ '{
+    printf "issue%s: issue(number: %d) { comments(first: 1) { totalCount } }\n", $NF, $NF
+  }' "$work/batch")
+  query="query(\$owner: String!, \$name: String!) {
+    repository(owner: \$owner, name: \$name) {
+      $selections
+    }
+    rateLimit { cost }
+  }"
+
+  # gh can exit nonzero with usable partial data on stdout.
+  request_count=$((request_count + 1))
+  ghc api graphql -f owner="${TEMPLATE_REPO%/*}" -f name="${TEMPLATE_REPO#*/}" \
+    -f query="$query" > "$work/response" || :
+
+  # Account for every requested alias, including missing results and invalid responses.
+  jq -Rrs --rawfile batch "$work/batch" '
+    def valid_count: type == "number" and . >= 0 and . == floor;
+    (try fromjson catch {}) as $response |
+    ($response | try .data catch {}) as $data |
+    ((try $data.rateLimit.cost catch null) | if valid_count then . else "unknown" end),
+    ($batch | split("\n")[] | select(length > 0) |
+      . as $issue | ("issue" + (split("/") | last)) as $alias |
+      (try $data.repository[$alias].comments.totalCount catch null) as $count |
+      if ($count | valid_count | not) then "failed " + $issue
+      elif $count > 0 then "checked " + $issue
+      else empty end)
+  ' "$work/response" > "$work/results"
+
+  {
+    IFS= read -r cost
+    if [ "$cost" = unknown ] || [ "$points" = unknown ]; then
+      points=unknown
+    else
+      points=$((points + cost))
+    fi
+    while read -r status path; do
+      case "$status" in
+        checked) printf '%s\n' "$path" >> "$work/checked" ;;
+        failed) printf 'https://github.com/%s\n' "$path" >> "$work/failed" ;;
+        *) die "unexpected GraphQL result status: $status" ;;
+      esac
+    done
+  } < "$work/results"
 }
 
 update_issue() {
