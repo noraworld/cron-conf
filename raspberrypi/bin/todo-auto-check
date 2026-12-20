@@ -1,0 +1,122 @@
+#!/bin/sh
+
+set -eu
+
+GHC_FROM="$(basename "$0") $*"
+export GHC_FROM
+
+CHECK_INTERVAL=1800
+
+die() {
+  printf 'error: %s\n' "$1" >&2
+  exit 1
+}
+
+main() {
+  if [ "$#" -ne 2 ] || [ "$1" != "--repo" ]; then
+    die "usage: todo-auto-check --repo owner/repo"
+  fi
+  REPO=$2
+  case "$REPO" in
+    *[!A-Za-z0-9_./-]*|*/*/*|/*|*/|*/.|*/..) die "invalid repository: $REPO" ;;
+    */*) ;;
+    *) die "invalid repository: $REPO" ;;
+  esac
+  CHECK_FILE="/home/ubuntu/workspace/log/pi/tmp/todo-auto-check_$(echo "$REPO" | cut -d '/' -f2 | tr '-' '_')_last_update"
+
+  mkdir -p "${CHECK_FILE%/*}"
+  exec 9>>"$CHECK_FILE.lock"
+  flock -n 9 || die "cannot acquire lock for $REPO"
+
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  trap 'exit 1' HUP INT TERM
+  check_interval
+
+  get_issue > "$work/original"
+  find_links
+  check_comments
+  if [ -s "$work/checked" ]; then
+    update_issue
+  fi
+
+  if [ -s "$work/failed" ]; then
+    printf 'error: failed to check comments for the following issues:\n' >&2
+    cat "$work/failed" >&2
+    exit 1
+  fi
+}
+
+check_interval() {
+  now=$(date +%s)
+  if [ -f "$CHECK_FILE" ]; then
+    last=$(cat "$CHECK_FILE")
+    case "$last" in
+      ''|*[!0-9]*) die "invalid timestamp in $CHECK_FILE" ;;
+    esac
+    elapsed=$((now - last))
+    if [ "$elapsed" -lt "$CHECK_INTERVAL" ]; then
+      die "skipping $REPO: last run was $elapsed seconds ago (minimum: $CHECK_INTERVAL seconds)"
+    fi
+  fi
+  printf '%s\n' "$now" > "$CHECK_FILE.tmp"
+  mv "$CHECK_FILE.tmp" "$CHECK_FILE"
+}
+
+get_issue() {
+  # Two results are enough to detect multiple open issues.
+  ghc issue list --repo "$REPO" --state open --limit 2 --json number,body > "$work/issues"
+  case $(jq length "$work/issues") in
+    0) die "no open issues in $REPO" ;;
+    1) jq -ce '.[0]' "$work/issues" ;;
+    *) die "expected one open issue in $REPO, found two or more" ;;
+  esac
+}
+
+find_links() {
+  # Keep each original line intact, including CRLF and trailing blank lines.
+  jq '
+    .body | split("\n") | map(
+      . as $line |
+      {line: $line, issue: (
+        if test("^[ \\t]*[-*+][ \\t]+(?![ \\t]|\\[x\\])") then
+          (capture("https://github[.]com/(?<path>[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/issues/[0-9]+)(?=[)\\s>#?]|$)").path // null)
+        else null end
+      )}
+    )
+  ' "$work/original" > "$work/lines"
+  jq -r 'map(.issue // empty) | unique[]' "$work/lines" > "$work/links"
+}
+
+check_comments() {
+  : > "$work/checked"
+  : > "$work/failed"
+  while IFS= read -r issue; do
+    if count=$(ghc api "repos/$issue" --jq .comments); then
+      case "$count" in
+        0) continue ;;
+        ''|*[!0-9]*) ;;
+        *) printf '%s\n' "$issue" >> "$work/checked"; continue ;;
+      esac
+    fi
+    printf 'https://github.com/%s\n' "$issue" >> "$work/failed"
+  done < "$work/links"
+}
+
+update_issue() {
+  jq -j --rawfile checked "$work/checked" '
+    ($checked | split("\n")) as $done |
+    map(.issue as $issue |
+      if $issue and ($done | index($issue)) then
+        .line | sub("^(?<prefix>[ \\t]*[-*+][ \\t]+)(?:\\[[ X]\\](?<gap>[ \\t]+))?"; "\(.prefix)[x]\(.gap // " ")")
+      else .line end
+    ) | join("\n")
+  ' "$work/lines" > "$work/body"
+
+  number=$(jq -r .number "$work/original")
+  get_issue > "$work/current"
+  cmp -s "$work/original" "$work/current" || die "$REPO#$number changed during processing, skipping update"
+  ghc issue edit "$number" --repo "$REPO" --body-file "$work/body"
+}
+
+main "$@"
