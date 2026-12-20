@@ -114,8 +114,12 @@ find_links() {
       )}
     )
   ' "$work/original" > "$work/lines"
-  # Pair each distinct API target with its first matching Markdown line.
-  jq -r 'map(select(.issue)) | unique_by(.issue)[] | .issue, .line' "$work/lines" > "$work/links"
+  # Emit only the first occurrence of each target, in body order.
+  jq -r '
+    foreach (.[] | select(.issue)) as $row
+      ({}; .[$row.issue] += 1;
+       select(.[$row.issue] == 1) | $row.issue, $row.line)
+  ' "$work/lines" > "$work/links"
 }
 
 check_comments() {
