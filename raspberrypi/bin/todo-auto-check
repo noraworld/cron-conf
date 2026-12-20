@@ -62,7 +62,11 @@ main() {
   flock -n 9 || die "cannot acquire lock for $MAIN_REPO"
   check_interval
 
-  work=$(mktemp -d)
+  # The repo lock excludes active runs. Only remove our own leftover workdirs.
+  work_prefix="todo-auto-check.${MAIN_REPO%/*}.${MAIN_REPO#*/}"
+  find /dev/shm -mindepth 1 -maxdepth 1 -type d -user "$(id -u)" \
+    -name "$work_prefix.??????????" -exec rm -rf {} +
+  work=$(mktemp -d "/dev/shm/$work_prefix.XXXXXXXXXX")
   trap 'rm -rf "$work"' EXIT
   trap 'exit 1' HUP INT TERM
 
