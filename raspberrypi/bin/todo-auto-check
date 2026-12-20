@@ -54,11 +54,11 @@ main() {
   mkdir -p "${CHECK_FILE%/*}"
   exec 9>>"$CHECK_FILE.lock"
   flock -n 9 || die "cannot acquire lock for $MAIN_REPO"
+  check_interval
 
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   trap 'exit 1' HUP INT TERM
-  check_interval
 
   fields=number,body
   if [ "$UPDATE_CACHE" -eq 1 ]; then
