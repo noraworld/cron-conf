@@ -114,13 +114,19 @@ find_links() {
       )}
     )
   ' "$work/original" > "$work/lines"
-  jq -r 'map(.issue // empty) | unique[]' "$work/lines" > "$work/links"
+  # Pair each distinct API target with its first matching Markdown line.
+  jq -r 'map(select(.issue)) | unique_by(.issue)[] | .issue, .line' "$work/lines" > "$work/links"
 }
 
 check_comments() {
+  request_count=0
   : > "$work/checked"
   : > "$work/failed"
-  while IFS= read -r issue; do
+  while IFS= read -r issue && IFS= read -r line; do
+    if [ "$DEBUG" -eq 1 ]; then
+      request_count=$((request_count + 1))
+      printf '%s\n' "$line"
+    fi
     if count=$(ghc api "repos/$issue" --jq .comments); then
       case "$count" in
         0) continue ;;
@@ -130,6 +136,9 @@ check_comments() {
     fi
     printf 'https://github.com/%s\n' "$issue" >> "$work/failed"
   done < "$work/links"
+  if [ "$DEBUG" -eq 1 ]; then
+    printf 'Total linked issue requests: %d\n' "$request_count"
+  fi
 }
 
 update_issue() {
@@ -146,15 +155,7 @@ update_issue() {
   get_issue > "$work/current"
   cmp -s "$work/original" "$work/current" || die "$MAIN_REPO#$number changed during processing, skipping update"
   ghc issue edit "$number" --repo "$MAIN_REPO" --body-file "$work/body" > "$work/edit-output"
-  if [ "$DEBUG" -eq 1 ]; then
-    # Checking off tasks never inserts or removes lines.
-    jq -r --rawfile body "$work/body" '
-      ($body | split("\n")) as $updated |
-      range(length) as $i |
-      select(.[$i].line != $updated[$i]) |
-      $updated[$i]
-    ' "$work/lines"
-  else
+  if [ "$DEBUG" -eq 0 ]; then
     cat "$work/edit-output"
   fi
 }
