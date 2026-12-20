@@ -14,7 +14,7 @@ die() {
 }
 
 usage() {
-  die "usage: todo-auto-check --main-repo owner/repo --template-repo owner/repo [--force] [--debug] [--update-cache]"
+  die "usage: todo-auto-check --main-repo owner/repo --template-repo owner/repo [--force] [--debug] [--quiet] [--update-cache]"
 }
 
 parse() {
@@ -22,11 +22,13 @@ parse() {
   TEMPLATE_REPO=
   FORCE=0
   DEBUG=0
+  QUIET=0
   UPDATE_CACHE=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --force) FORCE=1; shift; continue ;;
       --debug) DEBUG=1; shift; continue ;;
+      --quiet) QUIET=1; shift; continue ;;
       --update-cache) UPDATE_CACHE=1; shift; continue ;;
     esac
     [ "$#" -ge 2 ] || usage
@@ -48,6 +50,10 @@ parse() {
 
 main() {
   parse "$@"
+  # Quiet takes precedence over debug, but keep diagnostics on stderr.
+  if [ "$QUIET" -eq 1 ]; then
+    exec > /dev/null
+  fi
   repo_name=$(printf '%s' "${MAIN_REPO#*/}" | tr '-' '_')
   CHECK_FILE="/home/ubuntu/workspace/log/pi/tmp/todo-auto-check_${repo_name}_last_update"
 
@@ -98,6 +104,7 @@ check_interval() {
     esac
     elapsed=$((now - last))
     if [ "$elapsed" -lt "$CHECK_INTERVAL" ]; then
+      [ "$QUIET" -eq 0 ] || exit 1
       die "skipping $MAIN_REPO: last run was $elapsed seconds ago (minimum: $CHECK_INTERVAL seconds)"
     fi
   fi
