@@ -12,21 +12,38 @@ die() {
   exit 1
 }
 
+usage() {
+  die "usage: todo-auto-check --main-repo owner/repo --template-repo owner/repo"
+}
+
+parse() {
+  MAIN_REPO=
+  TEMPLATE_REPO=
+  [ "$#" -eq 4 ] || usage
+  while [ "$#" -gt 0 ]; do
+    case "$2" in
+      *[!A-Za-z0-9_./-]*|*/*/*|/*|*/|*/.|*/..) die "invalid repository: $2" ;;
+      */*) ;;
+      *) die "invalid repository: $2" ;;
+    esac
+    case "$1" in
+      --main-repo) MAIN_REPO=$2 ;;
+      --template-repo) TEMPLATE_REPO=$2 ;;
+      *) usage ;;
+    esac
+    shift 2
+  done
+  [ -n "$MAIN_REPO" ] || usage
+  [ -n "$TEMPLATE_REPO" ] || usage
+}
+
 main() {
-  if [ "$#" -ne 2 ] || [ "$1" != "--repo" ]; then
-    die "usage: todo-auto-check --repo owner/repo"
-  fi
-  REPO=$2
-  case "$REPO" in
-    *[!A-Za-z0-9_./-]*|*/*/*|/*|*/|*/.|*/..) die "invalid repository: $REPO" ;;
-    */*) ;;
-    *) die "invalid repository: $REPO" ;;
-  esac
-  CHECK_FILE="/home/ubuntu/workspace/log/pi/tmp/todo-auto-check_$(echo "$REPO" | cut -d '/' -f2 | tr '-' '_')_last_update"
+  parse "$@"
+  CHECK_FILE="/home/ubuntu/workspace/log/pi/tmp/todo-auto-check_$(echo "$MAIN_REPO" | cut -d '/' -f2 | tr '-' '_')_last_update"
 
   mkdir -p "${CHECK_FILE%/*}"
   exec 9>>"$CHECK_FILE.lock"
-  flock -n 9 || die "cannot acquire lock for $REPO"
+  flock -n 9 || die "cannot acquire lock for $MAIN_REPO"
 
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
@@ -56,7 +73,7 @@ check_interval() {
     esac
     elapsed=$((now - last))
     if [ "$elapsed" -lt "$CHECK_INTERVAL" ]; then
-      die "skipping $REPO: last run was $elapsed seconds ago (minimum: $CHECK_INTERVAL seconds)"
+      die "skipping $MAIN_REPO: last run was $elapsed seconds ago (minimum: $CHECK_INTERVAL seconds)"
     fi
   fi
   printf '%s\n' "$now" > "$CHECK_FILE.tmp"
@@ -65,22 +82,28 @@ check_interval() {
 
 get_issue() {
   # Two results are enough to detect multiple open issues.
-  ghc issue list --repo "$REPO" --state open --limit 2 --json number,body > "$work/issues"
+  ghc issue list --repo "$MAIN_REPO" --state open --limit 2 --json number,body > "$work/issues"
   case $(jq length "$work/issues") in
-    0) die "no open issues in $REPO" ;;
+    0) die "no open issues in $MAIN_REPO" ;;
     1) jq -ce '.[0]' "$work/issues" ;;
-    *) die "expected one open issue in $REPO, found two or more" ;;
+    *) die "expected one open issue in $MAIN_REPO, found two or more" ;;
   esac
 }
 
 find_links() {
   # Keep each original line intact, including CRLF and trailing blank lines.
-  jq '
+  jq --arg template "$TEMPLATE_REPO" '
+    def template_issue:
+      first(
+        capture("https://github[.]com/(?<path>[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/issues/[0-9]+)(?=[)\\s>#?]|$)"; "g").path
+        | select(startswith($template + "/issues/"))
+      ) // null;
+
     .body | split("\n") | map(
       . as $line |
       {line: $line, issue: (
         if test("^[ \\t]*[-*+][ \\t]+(?![ \\t]|\\[x\\])") then
-          (capture("https://github[.]com/(?<path>[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/issues/[0-9]+)(?=[)\\s>#?]|$)").path // null)
+          template_issue
         else null end
       )}
     )
@@ -115,8 +138,8 @@ update_issue() {
 
   number=$(jq -r .number "$work/original")
   get_issue > "$work/current"
-  cmp -s "$work/original" "$work/current" || die "$REPO#$number changed during processing, skipping update"
-  ghc issue edit "$number" --repo "$REPO" --body-file "$work/body"
+  cmp -s "$work/original" "$work/current" || die "$MAIN_REPO#$number changed during processing, skipping update"
+  ghc issue edit "$number" --repo "$MAIN_REPO" --body-file "$work/body"
 }
 
 main "$@"
