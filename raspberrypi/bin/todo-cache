@@ -19,6 +19,23 @@ main() {
 
   filepath="$CACHE_BASE_PATH/$(echo "$REPO" | sed 's#.*/##' | tr '-' '_')/$DATE"
 
+  if [ -n "${TRAILBLAZER_TODO_DIR:-}" ] && [ "$FORCE" = 1 ] &&
+     [ "$CACHE_ONLY" != 1 ] && [ "$DATE" = "$(date -d "$NEW_DAY_OFFSET" +%F)" ]; then
+    case "$REPO" in
+      noraworld/reserved-diary) template=noraworld/diary-templates ;;
+      noraworld/private-diary|noraworld/daily-report) template="$REPO-templates" ;;
+      *) template= ;;
+    esac
+    if [ -n "$template" ]; then
+      refresh_for_unlock
+      return
+    fi
+  fi
+
+  # Recheck freshness after waiting for todo-auto-check or another cache reader.
+  exec 8>>"$filepath.lock"
+  flock 8
+
   if [ -e "$filepath" ] && [ "$CACHE_ONLY" = "1" ]; then
     [ "$DEBUG" = "1" ] && echo "info: ignore check interval and use cache anyway because --cache-only is specified" >&2
     tail -n +4 "$filepath"
@@ -32,6 +49,43 @@ main() {
     printf "%s\n" "---" "$(date '+%s')" "---" "$content" > "$filepath"
     tail -n +4 "$filepath"
   fi
+}
+
+refresh_for_unlock() {
+  snapshot="$TRAILBLAZER_TODO_DIR/${REPO#*/}-$DATE"
+  if [ -f "$snapshot" ]; then
+    cat "$snapshot"
+    return
+  fi
+  [ ! -e "$snapshot.pending" ] || return 1
+  : > "$snapshot.pending"
+
+  # Never hold the date lock while the checker needs it to publish the cache.
+  # Its atomic rename changes the inode even for two updates in the same second.
+  previous=$(stat -c %i "$filepath" 2>/dev/null || :)
+  refreshed=0
+  if TRAILBLAZER_TODO_DATE="$DATE" timeout -k 10 120 todo-auto-check \
+    --main-repo "$REPO" --template-repo "$template" --force --update-cache --quiet; then
+    refreshed=1
+  fi
+
+  exec 8>>"$filepath.lock"
+  flock -w 15 8 || { echo "error: timed out waiting for $REPO cache" >&2; return 1; }
+  if [ "$refreshed" = 1 ] && [ -s "$filepath" ] && [ "$(stat -c %i "$filepath")" != "$previous" ]; then
+    tail -n +4 "$filepath" > "$snapshot.pending"
+  else
+    # The checker failed or the concurrent run did not publish this date.
+    echo "warning: fetching $REPO directly for $DATE" >&2
+    issue_number=$(get_issue_number)
+    issue=$(ghc issue view --repo "$REPO" "$issue_number" --json title,body)
+    content=$(printf '%s\n' "$issue" | jq -er --arg date "$DATE" 'select(.title == $date) | .body')
+    [ -n "$content" ] || return 1
+    printf '%s\n' "---" "$(date '+%s')" "---" "$content" > "$filepath"
+    printf '%s\n' "$content" > "$snapshot.pending"
+  fi
+  [ -s "$snapshot.pending" ] || return 1
+  mv "$snapshot.pending" "$snapshot"
+  cat "$snapshot"
 }
 
 get_issue_number() {

@@ -1,0 +1,299 @@
+#!/bin/sh
+
+set -eu
+
+GHC_FROM="$(basename "$0") $*"
+export GHC_FROM
+
+CHECK_INTERVAL=1800
+GRAPHQL_BATCH_SIZE=50
+CACHE_BASE_PATH="/home/ubuntu/workspace/log/pi/tmp/todo_caches"
+
+die() {
+  printf 'error: %s\n' "$1" >&2
+  exit 1
+}
+
+usage() {
+  die "usage: todo-auto-check --main-repo owner/repo --template-repo owner/repo [--force] [--debug] [--quiet] [--update-cache]"
+}
+
+parse() {
+  MAIN_REPO=
+  TEMPLATE_REPO=
+  FORCE=0
+  DEBUG=0
+  QUIET=0
+  UPDATE_CACHE=0
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --force) FORCE=1; shift; continue ;;
+      --debug) DEBUG=1; shift; continue ;;
+      --quiet) QUIET=1; shift; continue ;;
+      --update-cache) UPDATE_CACHE=1; shift; continue ;;
+    esac
+    [ "$#" -ge 2 ] || usage
+    case "$2" in
+      *[!A-Za-z0-9_./-]*|*/*/*|/*|*/|*/.|*/..) die "invalid repository: $2" ;;
+      */*) ;;
+      *) die "invalid repository: $2" ;;
+    esac
+    case "$1" in
+      --main-repo) [ -z "$MAIN_REPO" ] || usage; MAIN_REPO=$2 ;;
+      --template-repo) [ -z "$TEMPLATE_REPO" ] || usage; TEMPLATE_REPO=$2 ;;
+      *) usage ;;
+    esac
+    shift 2
+  done
+  [ -n "$MAIN_REPO" ] || usage
+  [ -n "$TEMPLATE_REPO" ] || usage
+}
+
+main() {
+  parse "$@"
+  # Quiet takes precedence over debug, but keep diagnostics on stderr.
+  if [ "$QUIET" -eq 1 ]; then
+    exec > /dev/null
+  fi
+  repo_name=$(printf '%s' "${MAIN_REPO#*/}" | tr '-' '_')
+  CHECK_FILE="/home/ubuntu/workspace/log/pi/tmp/todo-auto-check_${repo_name}_last_update"
+
+  mkdir -p "${CHECK_FILE%/*}"
+  exec 9>>"$CHECK_FILE.lock"
+  if ! flock -n 9; then
+    [ -n "${TRAILBLAZER_TODO_DATE:-}" ] || die "cannot acquire lock for $MAIN_REPO"
+    # Let the running job finish. The caller verifies that it replaced today's cache.
+    flock -w 15 9 || die "timed out waiting for $MAIN_REPO"
+    return 0
+  fi
+  check_interval
+
+  # The repo lock excludes active runs. Only remove our own leftover workdirs.
+  work_prefix="todo-auto-check.${MAIN_REPO%/*}.${MAIN_REPO#*/}"
+  find /dev/shm -mindepth 1 -maxdepth 1 -type d -user "$(id -u)" \
+    -name "$work_prefix.??????????" -exec rm -rf {} +
+  work=$(mktemp -d "/dev/shm/$work_prefix.XXXXXXXXXX")
+  trap 'rm -rf "$work"' EXIT
+  trap 'exit 1' HUP INT TERM
+
+  fields=number,body
+  if [ "$UPDATE_CACHE" -eq 1 ]; then
+    fields=number,body,title
+    cache_time=$(date +%s)
+  fi
+  get_issue > "$work/original"
+  if [ -n "${TRAILBLAZER_TODO_DATE:-}" ]; then
+    [ "$(jq -r .title "$work/original")" = "$TRAILBLAZER_TODO_DATE" ] ||
+      die "open issue for $MAIN_REPO does not match $TRAILBLAZER_TODO_DATE"
+  fi
+  find_links
+  check_comments
+  cache_file=
+  if [ "$UPDATE_CACHE" -eq 1 ]; then
+    lock_cache
+  fi
+  if [ -s "$work/checked" ]; then
+    update_issue
+    if [ -n "$cache_file" ]; then
+      cache_time=$(date +%s)
+    fi
+  fi
+  if [ -n "$cache_file" ]; then
+    update_cache
+  fi
+
+  if [ -s "$work/failed" ]; then
+    printf 'error: failed to check comments for the following issues:\n' >&2
+    cat "$work/failed" >&2
+    exit 1
+  fi
+}
+
+check_interval() {
+  now=$(date +%s)
+  if [ "$FORCE" -eq 0 ] && [ -f "$CHECK_FILE" ]; then
+    last=$(cat "$CHECK_FILE")
+    case "$last" in
+      ''|*[!0-9]*) die "invalid timestamp in $CHECK_FILE" ;;
+    esac
+    elapsed=$((now - last))
+    if [ "$elapsed" -lt "$CHECK_INTERVAL" ]; then
+      [ "$QUIET" -eq 0 ] || exit 1
+      die "skipping $MAIN_REPO: last run was $elapsed seconds ago (minimum: $CHECK_INTERVAL seconds)"
+    fi
+  fi
+  printf '%s\n' "$now" > "$CHECK_FILE.tmp"
+  mv "$CHECK_FILE.tmp" "$CHECK_FILE"
+}
+
+get_issue() {
+  # Two results are enough to detect multiple open issues.
+  ghc issue list --repo "$MAIN_REPO" --state open --limit 2 --json "$fields" > "$work/issues"
+  case $(jq length "$work/issues") in
+    0) die "no open issues in $MAIN_REPO" ;;
+    1) jq -ce '.[0]' "$work/issues" ;;
+    *) die "expected one open issue in $MAIN_REPO, found two or more" ;;
+  esac
+}
+
+find_links() {
+  # Keep each original line intact, including CRLF and trailing blank lines.
+  jq --arg template "$TEMPLATE_REPO" '
+    def template_issue:
+      first(
+        capture("https://github[.]com/(?<path>[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/issues/[0-9]+)(?=[)\\s>#?]|$)"; "g").path
+        | select(startswith($template + "/issues/"))
+      ) // null;
+
+    .body | split("\n") | map(
+      . as $line |
+      {line: $line, issue: (
+        if test("^[ \\t]*[-*+][ \\t]+(?![ \\t]|\\[x\\])") then
+          template_issue
+        else null end
+      )}
+    )
+  ' "$work/original" > "$work/lines"
+  # Emit only the first occurrence of each target, in body order.
+  jq -r '
+    foreach (.[] | select(.issue)) as $row
+      ({}; .[$row.issue] += 1;
+       select(.[$row.issue] == 1) | $row.issue, $row.line)
+  ' "$work/lines" > "$work/links"
+}
+
+check_comments() {
+  issue_count=0
+  request_count=0
+  points=0
+  : > "$work/checked"
+  : > "$work/failed"
+  : > "$work/batch"
+  while IFS= read -r issue && IFS= read -r line; do
+    if [ "$DEBUG" -eq 1 ]; then
+      printf '%s\n' "$line"
+    fi
+    printf '%s\n' "$issue" >> "$work/batch"
+    issue_count=$((issue_count + 1))
+    if [ $((issue_count % GRAPHQL_BATCH_SIZE)) -eq 0 ]; then
+      check_batch
+      : > "$work/batch"
+    fi
+  done < "$work/links"
+  if [ -s "$work/batch" ]; then
+    check_batch
+  fi
+  if [ "$DEBUG" -eq 1 ]; then
+    printf 'Total linked issues: %d\n' "$issue_count"
+    printf 'Total API requests: %d\n' "$request_count"
+    printf 'Total GraphQL points: %s\n' "$points"
+  fi
+}
+
+check_batch() {
+  # Only digits from the issue URL enter the query. Pass repository names as variables.
+  selections=$(awk -F/ '{
+    printf "issue%s: issue(number: %d) { comments(first: 1) { totalCount } }\n", $NF, $NF
+  }' "$work/batch")
+  query="query(\$owner: String!, \$name: String!) {
+    repository(owner: \$owner, name: \$name) {
+      $selections
+    }
+    rateLimit { cost }
+  }"
+
+  # gh can exit nonzero with usable partial data on stdout.
+  request_count=$((request_count + 1))
+  ghc api graphql -f owner="${TEMPLATE_REPO%/*}" -f name="${TEMPLATE_REPO#*/}" \
+    -f query="$query" > "$work/response" || :
+
+  # Account for every requested alias, including missing results and invalid responses.
+  jq -Rrs --rawfile batch "$work/batch" '
+    def valid_count: type == "number" and . >= 0 and . == floor;
+    (try fromjson catch {}) as $response |
+    ($response | try .data catch {}) as $data |
+    ((try $data.rateLimit.cost catch null) | if valid_count then . else "unknown" end),
+    ($batch | split("\n")[] | select(length > 0) |
+      . as $issue | ("issue" + (split("/") | last)) as $alias |
+      (try $data.repository[$alias].comments.totalCount catch null) as $count |
+      if ($count | valid_count | not) then "failed " + $issue
+      elif $count > 0 then "checked " + $issue
+      else empty end)
+  ' "$work/response" > "$work/results"
+
+  {
+    IFS= read -r cost
+    if [ "$cost" = unknown ] || [ "$points" = unknown ]; then
+      points=unknown
+    else
+      points=$((points + cost))
+    fi
+    while read -r status path; do
+      case "$status" in
+        checked) printf '%s\n' "$path" >> "$work/checked" ;;
+        failed) printf 'https://github.com/%s\n' "$path" >> "$work/failed" ;;
+        *) die "unexpected GraphQL result status: $status" ;;
+      esac
+    done
+  } < "$work/results"
+}
+
+update_issue() {
+  jq -j --rawfile checked "$work/checked" '
+    ($checked | split("\n")) as $done |
+    map(.issue as $issue |
+      if $issue and ($done | index($issue)) then
+        .line | sub("^(?<prefix>[ \\t]*[-*+][ \\t]+)(?:\\[[ X]\\](?<gap>[ \\t]+))?"; "\(.prefix)[x]\(.gap // " ")")
+      else .line end
+    ) | join("\n")
+  ' "$work/lines" > "$work/body"
+
+  number=$(jq -r .number "$work/original")
+  get_issue > "$work/current"
+  cmp -s "$work/original" "$work/current" || die "$MAIN_REPO#$number changed during processing, skipping update"
+  ghc issue edit "$number" --repo "$MAIN_REPO" --body-file "$work/body" > "$work/edit-output"
+  if [ "$DEBUG" -eq 0 ]; then
+    cat "$work/edit-output"
+  fi
+}
+
+lock_cache() {
+  # The open issue can roll over slightly before or after the usual 08:00 cutoff.
+  title=$(jq -r .title "$work/original")
+  if ! printf '%s\n' "$title" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' ||
+     [ "$(date -d "$title" +%F 2>/dev/null)" != "$title" ]; then
+    printf 'warning: invalid issue date for %s, skipping cache update\n' "$MAIN_REPO" >&2
+    return 0
+  fi
+
+  # Hold the same lock as todo-cache through the final issue check and both writes.
+  dir="$CACHE_BASE_PATH/$repo_name"
+  mkdir -p "$dir"
+  cache_file="$dir/$title"
+  exec 8>>"$cache_file.lock"
+  flock 8
+}
+
+update_cache() (
+  # Match todo-cache's header and single trailing newline.
+  if [ -f "$work/body" ]; then
+    content=$(cat "$work/body")
+  else
+    # Another reader may have refreshed the cache during the comment checks.
+    # Prefer its copy on ties because timestamps have only second precision.
+    if [ -f "$cache_file" ]; then
+      cached_at=$(awk 'NR == 2 && /^[0-9]+$/ { print; exit }' "$cache_file")
+      if [ "${cached_at:-0}" -ge "$cache_time" ]; then
+        exit 0
+      fi
+    fi
+    content=$(jq -r .body "$work/original")
+  fi
+  tmp=$(mktemp "$dir/.$title.XXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  trap 'exit 1' HUP INT TERM
+  printf '%s\n' '---' "$cache_time" '---' "$content" > "$tmp"
+  mv -fT "$tmp" "$cache_file"
+)
+
+main "$@"
