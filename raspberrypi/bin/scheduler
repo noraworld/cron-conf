@@ -14,6 +14,9 @@ UPTIME_THRESHOLD="5"
 
 MAX_SLEEP_TIME="30"
 
+TODO_AUTO_CHECK_TIMEOUT=120
+TODO_AUTO_CHECK_KILL_AFTER=10
+
 export GHC_FROM="$(basename "$0") $*"
 
 main() {
@@ -972,20 +975,23 @@ periodic() {
 }
 
 auto_check_todos() {
-  todo-auto-check \
-    --main-repo noraworld/reserved-diary \
-    --template-repo noraworld/diary-templates \
-    --update-cache --quiet
+  auto_check_repo noraworld/reserved-diary noraworld/diary-templates
+  auto_check_repo noraworld/private-diary noraworld/private-diary-templates
+  auto_check_repo noraworld/daily-report noraworld/daily-report-templates
+}
 
-  todo-auto-check \
-    --main-repo noraworld/private-diary \
-    --template-repo noraworld/private-diary-templates \
-    --update-cache --quiet
-
-  todo-auto-check \
-    --main-repo noraworld/daily-report \
-    --template-repo noraworld/daily-report-templates \
-    --update-cache --quiet
+auto_check_repo() {
+  timeout -k "$TODO_AUTO_CHECK_KILL_AFTER" "$TODO_AUTO_CHECK_TIMEOUT" \
+    todo-auto-check --main-repo "$1" --template-repo "$2" --update-cache --quiet
+  case $? in
+    124)
+      printf 'error: todo-auto-check timed out for %s after %s seconds\n' "$1" "$TODO_AUTO_CHECK_TIMEOUT" >&2
+      ;;
+    137)
+      printf 'error: todo-auto-check was killed for %s (timeout: %ss, grace period: %ss)\n' \
+        "$1" "$TODO_AUTO_CHECK_TIMEOUT" "$TODO_AUTO_CHECK_KILL_AFTER" >&2
+      ;;
+  esac
 }
 
 snorlax() {
