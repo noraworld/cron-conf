@@ -352,10 +352,12 @@ elena() {
 }
 
 diary_batch() {
+  auto_check_diaries --force
   gwr --repo noraworld/diary-templates-assistant --workflow batch.yml
 }
 
 work_batch() {
+  auto_check_work --force
   gwr --repo noraworld/diary-templates-assistant --workflow batch-work.yml
 }
 
@@ -975,15 +977,25 @@ periodic() {
 }
 
 auto_check_todos() {
-  auto_check_repo noraworld/reserved-diary noraworld/diary-templates
-  auto_check_repo noraworld/private-diary noraworld/private-diary-templates
-  auto_check_repo noraworld/daily-report noraworld/daily-report-templates
+  auto_check_diaries
+  auto_check_work
+}
+
+auto_check_diaries() {
+  auto_check_repo noraworld/reserved-diary noraworld/diary-templates "$@"
+  auto_check_repo noraworld/private-diary noraworld/private-diary-templates "$@"
+}
+
+auto_check_work() {
+  auto_check_repo noraworld/daily-report noraworld/daily-report-templates "$@"
 }
 
 auto_check_repo() {
   timeout -k "$TODO_AUTO_CHECK_KILL_AFTER" "$TODO_AUTO_CHECK_TIMEOUT" \
-    todo-auto-check --main-repo "$1" --template-repo "$2" --update-cache --quiet
-  case $? in
+    todo-auto-check --main-repo "$1" --template-repo "$2" --update-cache --quiet ${3:+"$3"}
+  check_status=$?
+  case "$check_status" in
+    0) return 0 ;;
     124)
       printf 'error: todo-auto-check timed out for %s after %s seconds\n' "$1" "$TODO_AUTO_CHECK_TIMEOUT" >&2
       ;;
@@ -991,7 +1003,13 @@ auto_check_repo() {
       printf 'error: todo-auto-check was killed for %s (timeout: %ss, grace period: %ss)\n' \
         "$1" "$TODO_AUTO_CHECK_TIMEOUT" "$TODO_AUTO_CHECK_KILL_AFTER" >&2
       ;;
+    *)
+      if [ "${3:-}" = --force ]; then
+        printf 'error: todo-auto-check failed for %s (exit %s)\n' "$1" "$check_status" >&2
+      fi
+      ;;
   esac
+  return "$check_status"
 }
 
 snorlax() {
