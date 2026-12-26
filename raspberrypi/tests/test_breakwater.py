@@ -17,10 +17,12 @@ case "${0##*/}" in
     case "$1 $2" in
       "check observe-discipline-conf") echo "$DISCIPLINE" ;;
       "check observe-breakwater-conf") echo "$BREAKWATER" ;;
+      "check observe-chime-conf") echo "${CHIME:-1}" ;;
       check*) echo 1 ;;
       reset*) echo "$*" >> calls ;;
     esac ;;
-  quotarget) echo "$QUOTA" ;;
+  quotarget)
+    if [ "$4" = chime ]; then echo "${CHIME_QUOTA:-$QUOTA}"; else echo "$QUOTA"; fi ;;
   sincere) echo "${SINCERE:-1}" ;;
   systemctl)
     case "$2 $3" in
@@ -78,6 +80,14 @@ todo_mode
 
     def test_active_firewall_observer_prevents_release(self):
         self.assertNotIn("allow", self.run_observer("GUARD=active; todo_mode"))
+
+    def test_release_precedes_unrelated_resets(self):
+        calls = self.run_observer("""
+export CHIME=-1 CHIME_QUOTA=-1
+todo_mode
+""")
+        self.assertEqual(calls[-1], "reset observe-chime-conf")
+        self.assertCountEqual(calls[:-1], ["allow", *(f"stop {name}" for name in OBSERVERS)])
 
     def test_relock_and_shared_penalty(self):
         calls = self.run_observer("""

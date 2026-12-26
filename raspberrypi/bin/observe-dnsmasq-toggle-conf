@@ -121,6 +121,20 @@ firewall_mode() {
 
 
 
+control_config_observers() {
+  for observer in observe-crontab observe-cron-conf observe-dnsmasq-conf \
+                  observe-dnsmasq-priv-conf observe-dnsmasq-toggle observe-dnsmasq-priv-toggle; do
+    state=$(systemctl --user is-active "$observer")
+    if [ "$1" = "stop" ]; then
+      [ "$state" != "active" ] || systemctl --user stop "$observer"
+    else
+      [ "$state" = "active" ] || systemctl --user start "$observer"
+    fi
+  done
+}
+
+
+
 todo_mode() {
   #           service_name_for_variable   service_name_for_observer   service_name_for_quotarget
   check_todo  "athena"                    "athena"                    "athena"
@@ -155,6 +169,19 @@ todo_mode() {
   check_todo  "upstream"                  "adguard-upstream"          "upstream"
   check_todo  "discipline"                "discipline"                "discipline"
   check_todo  "breakwater"                "breakwater"                "breakwater"
+
+  # Release before potentially slow resets for unrelated services.
+  # shellcheck disable=SC2154
+  if [ "$breakwater_skipped" = "true" ] &&
+     [ "$(systemctl --user is-active observe-firewall)" != "active" ] &&
+     [ "$(observe-firewall check)" -gt 0 ]; then
+    observe-firewall allow
+  fi
+
+  # shellcheck disable=SC2154
+  if [ "$discipline_skipped" = "true" ]; then
+    control_config_observers stop
+  fi
 
   # ln_mode & unlink_mode (athena)
   # shellcheck disable=SC2154
@@ -374,14 +401,12 @@ todo_mode() {
   fi
 
   # ln_mode & unlink_mode (discipline)
-  # shellcheck disable=SC2154
   if [ "$discipline_skipped" = "false" ] && [ "$(restrict-all check "observe-discipline-conf")" -le 0 ]; then
     restrict-all reset "observe-discipline-conf"
     [ "$DEBUG" = 1 ] && echo "debug: $(date '+%s'): reset observe-discipline-conf"
   fi
 
   # ln_mode & unlink_mode (breakwater)
-  # shellcheck disable=SC2154
   if [ "$breakwater_skipped" = "false" ] && [ "$(restrict-all check "observe-breakwater-conf")" -le 0 ]; then
     restrict-all reset "observe-breakwater-conf"
     [ "$DEBUG" = 1 ] && echo "debug: $(date '+%s'): reset observe-breakwater-conf"
@@ -414,11 +439,7 @@ todo_mode() {
   fi
 
   # firewall_mode
-  if [ "$breakwater_skipped" = "true" ]; then
-    if [ "$(systemctl --user is-active observe-firewall)" != "active" ] && [ "$(observe-firewall check)" -gt 0 ]; then
-      observe-firewall allow
-    fi
-  elif [ "$(observe-firewall check)" -le 0 ]; then
+  if [ "$breakwater_skipped" = "false" ] && [ "$(observe-firewall check)" -le 0 ]; then
     # MEMO: I wonder if there is a better way not to get punished the first time the diary is updated but to do it a second time.
     # observe-firewall deny --debug
     observe-firewall deny --safe
@@ -439,16 +460,9 @@ todo_mode() {
     [ "$DEBUG" = 1 ] && echo "debug: $(date '+%s'): deleted illegal files in directory"
   fi
 
-  # Keep the configuration observers independent of the firewall.
-  for observer in observe-crontab observe-cron-conf observe-dnsmasq-conf \
-                  observe-dnsmasq-priv-conf observe-dnsmasq-toggle observe-dnsmasq-priv-toggle; do
-    state=$(systemctl --user is-active "$observer")
-    if [ "$discipline_skipped" = "true" ]; then
-      [ "$state" != "active" ] || systemctl --user stop "$observer"
-    else
-      [ "$state" = "active" ] || systemctl --user start "$observer"
-    fi
-  done
+  if [ "$discipline_skipped" = "false" ]; then
+    control_config_observers start
+  fi
 
   sleep "$RETRY_INTERVAL"
 }
