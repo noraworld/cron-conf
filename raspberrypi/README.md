@@ -56,8 +56,26 @@ the same workflow produce different locks.
 Callers must pass both required options; a bare `gwr` invocation
 fails. `scheduler diary-batch` runs `batch.yml`, and `scheduler work-batch` runs
 `batch-work.yml`, both in `noraworld/diary-templates-assistant`.
-Separate entries in `schedules.cron` start these commands daily at 06:59 in
+Separate entries in `schedules.cron` start these commands daily at 07:35 in
 the cron daemon's timezone, allowing both workflows to run in parallel.
+
+### Early diary refresh
+
+Run `scheduler diary-batch` on the Pi to refresh the diary before 07:35.
+The work report still runs on schedule. Both commands lock independently
+and check GitHub Actions before updating tasks on the previous issue.
+They skip successful or pending dispatches on main since midnight in Tokyo,
+including dispatches from the GitHub UI. The 08:00 task cutoff is unchanged.
+
+After a failed or cancelled run, a new dispatch requires exactly one open
+issue dated before today in each affected repository. For a partial update,
+inspect the existing run and retry its failed jobs. If the history cannot be
+verified after three attempts, the command stops without updating tasks.
+
+Use `scheduler diary-batch --force` or `scheduler work-batch --force` only
+after checking Actions. This bypasses history and issue-date checks while
+keeping the local lock. Direct UI dispatches bypass the Pi's task checks
+and lock, so avoid starting one concurrently.
 
 After a monitoring timeout, interrupted runner, or dispatch
 error, check GitHub Actions before launching another batch: the remote run
