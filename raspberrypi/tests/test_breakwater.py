@@ -41,6 +41,26 @@ esac
 
 
 class BreakwaterTests(unittest.TestCase):
+    def test_startup_keeps_general_observers(self):
+        script = (BIN / "search-stoppable-observer-daemons").read_text()
+        script = script.rsplit('main "$@"', 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("discipline", "breakwater", "unused"):
+                (root / f"observe-{name}-conf.service").touch()
+            setup = """
+OBSERVE_FILES="./*.service"
+SCHEDULER_FILE=./scheduler
+systemctl() {
+  if [ "$2" = stop ]; then echo "$3" >> stopped; else echo inactive; fi
+}
+main --skip
+"""
+            (root / "scheduler").symlink_to(BIN / "scheduler")
+            subprocess.run(["/bin/sh"], input=script + setup, cwd=root,
+                           text=True, capture_output=True, check=True)
+            self.assertEqual((root / "stopped").read_text().splitlines(), ["observe-unused-conf"])
+
     def run_observer(self, commands):
         script = (BIN / "observe-dnsmasq-toggle-conf").read_text()
         script = script.rsplit('main "$@"', 1)[0]
