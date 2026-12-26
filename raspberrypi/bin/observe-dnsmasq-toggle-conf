@@ -497,16 +497,21 @@ check_todo() {
     if [ "$(( checked_at - todo_accomplished_last_checked_at ))" -gt "$ACCOMPLISHED_CHECK_INTERVAL" ]; then
       eval "${service_name_for_variable}_accomplished_last_checked_at=$checked_at"
 
-      if [ "$(quotarget --timeframe "$TIMEFRAME" --service "${service_name_for_quotarget}")" -lt 0 ] || [ "$(sincere)" -lt 0 ]; then
+      quota_result=$(quotarget --timeframe "$TIMEFRAME" --service "${service_name_for_quotarget}")
+      if [ "$quota_result" -lt 0 ] || [ "$(sincere)" -lt 0 ]; then
         eval "${service_name_for_variable}_skipped=false"
 
         if [ "$todo_quota_refresh" = "true" ]; then
-          # These services can be unlocked at different times. Count a
-          # penalty since the previous check even if their checks are staggered.
+          # Staggered checks share a penalty only for the same failed check.
           case "$service_name_for_variable" in
             discipline|breakwater)
-              [ "${general_punished_at:-0}" -le "$todo_accomplished_last_checked_at" ] || return 0
-              general_punished_at=$checked_at
+              if [ "$quota_result" -lt 0 ]; then
+                [ "${general_quota_punished_at:-0}" -le "$todo_accomplished_last_checked_at" ] || return 0
+                general_quota_punished_at=$checked_at
+              else
+                [ "${general_sincere_punished_at:-0}" -le "$todo_accomplished_last_checked_at" ] || return 0
+                general_sincere_punished_at=$checked_at
+              fi
               ;;
           esac
 

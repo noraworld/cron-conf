@@ -21,6 +21,7 @@ case "${0##*/}" in
       reset*) echo "$*" >> calls ;;
     esac ;;
   quotarget) echo "$QUOTA" ;;
+  sincere) echo "${SINCERE:-1}" ;;
   systemctl)
     case "$2 $3" in
       "is-active observe-firewall") echo "$GUARD" ;;
@@ -112,3 +113,19 @@ NOW=1320 QUOTA=-1
 todo_mode
 """)
         self.assertEqual(calls.count("punish"), 2)
+
+    def test_staggered_checks_only_share_penalties_for_the_same_reason(self):
+        for first, second, expected in ((-1, 1, 2), (1, -1, 2), (1, 1, 1)):
+            with self.subTest(first_quota=first, second_quota=second):
+                calls = self.run_observer(f"""
+discipline_skipped=true breakwater_skipped=true
+discipline_quota_refresh=true breakwater_quota_refresh=true
+discipline_accomplished_last_checked_at=690
+breakwater_accomplished_last_checked_at=900
+export SINCERE={-first} QUOTA={first}
+check_todo discipline discipline discipline
+NOW=1201 SINCERE={-second} QUOTA={second}
+check_todo breakwater breakwater breakwater
+test "$discipline_skipped" = false && test "$breakwater_skipped" = false
+""")
+                self.assertEqual(calls.count("punish"), expected)
