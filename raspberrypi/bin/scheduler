@@ -26,6 +26,19 @@ main() {
   service="$1"
   operation="$2"
 
+  case "$service" in
+    diary-batch|work-batch)
+      case "$#:${2:-}" in
+        2:--help|2:-h) echo "Usage: scheduler $service [--force]"; return ;;
+        1:|2:--force) ;;
+        *) echo "Usage: scheduler $service [--force]" >&2; return 1 ;;
+      esac
+      mkdir -p "$HOME/.cache/scheduler" || return 1
+      daily_batch "${2:-}" 8>>"$HOME/.cache/scheduler/$service.lock"
+      return
+      ;;
+  esac
+
   parse "$@"
   eval "set -- $REST"
 
@@ -131,12 +144,6 @@ main() {
       ;;
     "maeve")
       maeve
-      ;;
-    "diary-batch")
-      diary_batch
-      ;;
-    "work-batch")
-      work_batch
       ;;
     "good")
       good
@@ -351,15 +358,76 @@ elena() {
   esac
 }
 
-diary_batch() {
-  auto_check_diaries --force
-  gwr --repo noraworld/diary-templates-assistant --workflow batch.yml
+batch_history() {
+  endpoint="repos/$batch_repo/actions/workflows/$workflow/runs"
+  query="branch=main&event=workflow_dispatch&created=%3E%3D${today}T00:00:00%2B09:00&per_page=100"
+  for attempt in 1 2 3; do
+    if response=$(ghc api "$endpoint?$query") &&
+      state=$(printf '%s' "$response" | jq -er '
+        .workflow_runs as $runs |
+        if ($runs | type) != "array" or .total_count != ($runs | length) then
+          error("Incomplete workflow history")
+        elif any($runs[]; (.status | type) != "string" or
+          (.status == "completed" and (.conclusion | type) != "string")) then
+          error("Invalid workflow status")
+        elif .total_count == 0 then "new"
+        elif any($runs[]; .status != "completed" or .conclusion == "success") then "skip"
+        else "unsuccessful" end'); then
+      printf '%s\n' "$state"
+      return 0
+    fi
+    [ "$attempt" = 3 ] || sleep 5
+  done
+  echo "error: cannot determine today's runs for $workflow" >&2
+  return 1
 }
 
-work_batch() {
-  auto_check_work --force
-  gwr --repo noraworld/diary-templates-assistant --workflow batch-work.yml
+# A failed batch may already have switched one or more issues.
+batch_issues_unchanged() {
+  for repo in "$@"; do
+    issues=$(ghc issue list --repo "noraworld/$repo" --state open --limit 2 --json title) || return 1
+    if ! printf '%s' "$issues" | jq -e --arg today "$today" '
+      length == 1 and (.[0].title | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") and . < $today)
+    ' >/dev/null; then
+      echo "warning: $repo already updated or unexpected open issues; inspect $workflow before retrying" >&2
+      return 1
+    fi
+  done
 }
+
+daily_batch() (
+  # Lock before the forced task checks, which can take several minutes.
+  flock -n -E 75 8 || {
+    [ "$?" = 75 ] || exit 1
+    echo "$service is already running; skipping." >&2
+    exit 0
+  }
+
+  batch_repo=noraworld/diary-templates-assistant
+  force=$1
+  case "$service" in
+    diary-batch) workflow=batch.yml; set -- reserved-diary private-diary ;;
+    work-batch) workflow=batch-work.yml; set -- daily-report ;;
+  esac
+
+  if [ "$force" != --force ]; then
+    # Match the workflow's calendar date, independent of the 08:00 task cutoff.
+    today=$(TZ=Asia/Tokyo date +%F) || exit 1
+    state=$(batch_history) || exit 1
+    case "$state" in
+      skip) echo "$workflow already succeeded or pending for $today; skipping." >&2; exit 0 ;;
+      unsuccessful) batch_issues_unchanged "$@" || exit 1 ;;
+      new) ;;
+      *) exit 1 ;;
+    esac
+  fi
+
+  case "$service" in
+    diary-batch) auto_check_diaries --force ;;
+    work-batch) auto_check_work --force ;;
+  esac
+  gwr --repo "$batch_repo" --workflow "$workflow"
+)
 
 good() {
   garnish wipe --force
