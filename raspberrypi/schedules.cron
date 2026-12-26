@@ -94,12 +94,7 @@ NON_ROOT_USER=ubuntu
 5-59/1 22     * * * scheduler observe start --black-kryptonite
 */1    23,0-7 * * * scheduler observe start --black-kryptonite
 
-# Discipline
-#
-#   Note 1:
-#     The restriction that just confirms clearly if 'Firewall' and 'Observe conf changes' above work correctly.
-#     To that end, the same restriction as them should be applied to this.
-#
+# Discipline (Observe conf changes)
 */5    8-9    * * * scheduler discipline allow
 0-4/1  10     * * * scheduler discipline deny --white-kryptonite --safe
 5-59/1 10     * * * scheduler discipline deny --white-kryptonite
@@ -110,6 +105,18 @@ NON_ROOT_USER=ubuntu
 0-4/1  22     * * * scheduler discipline deny --black-kryptonite --safe
 5-59/1 22     * * * scheduler discipline deny --black-kryptonite
 */1    23,0-7 * * * scheduler discipline deny --black-kryptonite
+
+# Breakwater (Firewall)
+*/5    8-9    * * * scheduler breakwater allow
+0-4/1  10     * * * scheduler breakwater deny --white-kryptonite --safe
+5-59/1 10     * * * scheduler breakwater deny --white-kryptonite
+*/1    11-19  * * * scheduler breakwater deny --white-kryptonite
+0-4/1  20     * * * scheduler breakwater deny --gray-kryptonite --safe
+5-59/1 20     * * * scheduler breakwater deny --gray-kryptonite
+*/1    21     * * * scheduler breakwater deny --gray-kryptonite
+0-4/1  22     * * * scheduler breakwater deny --black-kryptonite --safe
+5-59/1 22     * * * scheduler breakwater deny --black-kryptonite
+*/1    23,0-7 * * * scheduler breakwater deny --black-kryptonite
 
 
 

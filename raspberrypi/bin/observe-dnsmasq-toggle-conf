@@ -153,7 +153,8 @@ todo_mode() {
   check_todo  "superman_accessories"      "superman-accessories"      "superman-accessories"
   check_todo  "themis"                    "themis"                    "themis"
   check_todo  "upstream"                  "adguard-upstream"          "upstream"
-  discipline_todo
+  check_todo  "discipline"                "discipline"                "discipline"
+  check_todo  "breakwater"                "breakwater"                "breakwater"
 
   # ln_mode & unlink_mode (athena)
   # shellcheck disable=SC2154
@@ -373,9 +374,17 @@ todo_mode() {
   fi
 
   # ln_mode & unlink_mode (discipline)
+  # shellcheck disable=SC2154
   if [ "$discipline_skipped" = "false" ] && [ "$(restrict-all check "observe-discipline-conf")" -le 0 ]; then
     restrict-all reset "observe-discipline-conf"
     [ "$DEBUG" = 1 ] && echo "debug: $(date '+%s'): reset observe-discipline-conf"
+  fi
+
+  # ln_mode & unlink_mode (breakwater)
+  # shellcheck disable=SC2154
+  if [ "$breakwater_skipped" = "false" ] && [ "$(restrict-all check "observe-breakwater-conf")" -le 0 ]; then
+    restrict-all reset "observe-breakwater-conf"
+    [ "$DEBUG" = 1 ] && echo "debug: $(date '+%s'): reset observe-breakwater-conf"
   fi
 
   # vpn check
@@ -405,7 +414,11 @@ todo_mode() {
   fi
 
   # firewall_mode
-  if [ "$discipline_skipped" = "false" ] && [ "$(observe-firewall check)" -le 0 ]; then
+  if [ "$breakwater_skipped" = "true" ]; then
+    if [ "$(systemctl --user is-active observe-firewall)" != "active" ] && [ "$(observe-firewall check)" -gt 0 ]; then
+      observe-firewall allow
+    fi
+  elif [ "$(observe-firewall check)" -le 0 ]; then
     # MEMO: I wonder if there is a better way not to get punished the first time the diary is updated but to do it a second time.
     # observe-firewall deny --debug
     observe-firewall deny --safe
@@ -426,22 +439,16 @@ todo_mode() {
     [ "$DEBUG" = 1 ] && echo "debug: $(date '+%s'): deleted illegal files in directory"
   fi
 
-  # observer check
-  if [ "$discipline_skipped" = "false" ] && {
-     [ "$(systemctl --user is-active observe-crontab)"             != "active" ] ||
-     [ "$(systemctl --user is-active observe-cron-conf)"           != "active" ] ||
-     [ "$(systemctl --user is-active observe-dnsmasq-conf)"        != "active" ] ||
-     [ "$(systemctl --user is-active observe-dnsmasq-priv-conf)"   != "active" ] ||
-     [ "$(systemctl --user is-active observe-dnsmasq-toggle)"      != "active" ] ||
-     [ "$(systemctl --user is-active observe-dnsmasq-priv-toggle)" != "active" ]; }
-  then
-    systemctl --user start observe-crontab
-    systemctl --user start observe-cron-conf
-    systemctl --user start observe-dnsmasq-conf
-    systemctl --user start observe-dnsmasq-priv-conf
-    systemctl --user start observe-dnsmasq-toggle
-    systemctl --user start observe-dnsmasq-priv-toggle
-  fi
+  # Keep the configuration observers independent of the firewall.
+  for observer in observe-crontab observe-cron-conf observe-dnsmasq-conf \
+                  observe-dnsmasq-priv-conf observe-dnsmasq-toggle observe-dnsmasq-priv-toggle; do
+    state=$(systemctl --user is-active "$observer")
+    if [ "$discipline_skipped" = "true" ]; then
+      [ "$state" != "active" ] || systemctl --user stop "$observer"
+    else
+      [ "$state" = "active" ] || systemctl --user start "$observer"
+    fi
+  done
 
   sleep "$RETRY_INTERVAL"
 }
@@ -486,95 +493,28 @@ check_todo() {
     fi
     set -u
 
-    if [ "$(echo $(( $(date +%s) - $todo_accomplished_last_checked_at )))" -gt "$ACCOMPLISHED_CHECK_INTERVAL" ]; then
-      eval "${service_name_for_variable}_accomplished_last_checked_at=$(date +%s)"
+    checked_at=$(date +%s)
+    if [ "$(( checked_at - todo_accomplished_last_checked_at ))" -gt "$ACCOMPLISHED_CHECK_INTERVAL" ]; then
+      eval "${service_name_for_variable}_accomplished_last_checked_at=$checked_at"
 
       if [ "$(quotarget --timeframe "$TIMEFRAME" --service "${service_name_for_quotarget}")" -lt 0 ] || [ "$(sincere)" -lt 0 ]; then
         eval "${service_name_for_variable}_skipped=false"
 
         if [ "$todo_quota_refresh" = "true" ]; then
+          # Auto-unlock can release these services seconds apart. Count a
+          # penalty since the previous check even if their checks are staggered.
+          case "$service_name_for_variable" in
+            discipline|breakwater)
+              [ "${general_punished_at:-0}" -le "$todo_accomplished_last_checked_at" ] || return 0
+              general_punished_at=$checked_at
+              ;;
+          esac
+
           /home/ubuntu/workspace/cron-conf/bin/lib/punish                \
             --from "$(echo "$(basename "$0")" "$*" | sed -r 's/\s$//g')" \
             --duration "$PUNISHMENT_DURATION"
         else
           eval "${service_name_for_variable}_quota_refresh=true"
-        fi
-      fi
-    fi
-  fi
-}
-
-
-
-discipline_todo() {
-  set +u
-  [ "$discipline_skipped" = "" ] && discipline_skipped=false
-  [ "$discipline_quota_refresh" = "" ] && discipline_quota_refresh=false
-  set -u
-
-  if [ "$discipline_skipped" = "false" ]; then
-    if \
-      [ "$(restrict-all check "observe-discipline-conf")" -le 0 ] &&
-      [ "$(quotarget --timeframe "$TIMEFRAME" --service discipline)" -gt 0 ] &&
-      [ "$(sincere)" -gt 0 ];
-    then
-      discipline_skipped=true
-
-      if [ "$(systemctl --user is-active observe-firewall)" != "active" ] && [ "$(observe-firewall check)" -gt 0 ]; then
-        observe-firewall allow
-      fi
-
-      if [ "$(systemctl --user is-active observe-crontab)"             = "active" ] ||
-          [ "$(systemctl --user is-active observe-cron-conf)"           = "active" ] ||
-          [ "$(systemctl --user is-active observe-dnsmasq-conf)"        = "active" ] ||
-          [ "$(systemctl --user is-active observe-dnsmasq-priv-conf)"   = "active" ] ||
-          [ "$(systemctl --user is-active observe-dnsmasq-toggle)"      = "active" ] ||
-          [ "$(systemctl --user is-active observe-dnsmasq-priv-toggle)" = "active" ]
-      then
-        systemctl --user stop observe-crontab
-        systemctl --user stop observe-cron-conf
-        systemctl --user stop observe-dnsmasq-conf
-        systemctl --user stop observe-dnsmasq-priv-conf
-        systemctl --user stop observe-dnsmasq-toggle
-        systemctl --user stop observe-dnsmasq-priv-toggle
-      fi
-    fi
-  else
-    if [ "$(systemctl --user is-active observe-firewall)" != "active" ] && [ "$(observe-firewall check)" -gt 0 ]; then
-      observe-firewall allow
-    fi
-
-    if [ "$(systemctl --user is-active observe-crontab)"             = "active" ] ||
-       [ "$(systemctl --user is-active observe-cron-conf)"           = "active" ] ||
-       [ "$(systemctl --user is-active observe-dnsmasq-conf)"        = "active" ] ||
-       [ "$(systemctl --user is-active observe-dnsmasq-priv-conf)"   = "active" ] ||
-       [ "$(systemctl --user is-active observe-dnsmasq-toggle)"      = "active" ] ||
-       [ "$(systemctl --user is-active observe-dnsmasq-priv-toggle)" = "active" ]
-    then
-      systemctl --user stop observe-crontab
-      systemctl --user stop observe-cron-conf
-      systemctl --user stop observe-dnsmasq-conf
-      systemctl --user stop observe-dnsmasq-priv-conf
-      systemctl --user stop observe-dnsmasq-toggle
-      systemctl --user stop observe-dnsmasq-priv-toggle
-    fi
-
-    set +u
-    [ "$discipline_accomplished_last_checked_at" = "" ] && discipline_accomplished_last_checked_at=$(date +%s)
-    set -u
-
-    if [ "$(echo $(( $(date +%s) - $discipline_accomplished_last_checked_at )))" -gt "$ACCOMPLISHED_CHECK_INTERVAL" ]; then
-      discipline_accomplished_last_checked_at=$(date +%s)
-
-      if [ "$(quotarget --timeframe "$TIMEFRAME" --service discipline)" -lt 0 ] || [ "$(sincere)" -lt 0 ]; then
-        discipline_skipped=false
-
-        if [ "$discipline_quota_refresh" = "true" ]; then
-          /home/ubuntu/workspace/cron-conf/bin/lib/punish                \
-            --from "$(echo "$(basename "$0")" "$*" | sed -r 's/\s$//g')" \
-            --duration "$PUNISHMENT_DURATION"
-        else
-          discipline_quota_refresh=true
         fi
       fi
     fi
