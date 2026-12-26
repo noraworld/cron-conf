@@ -220,8 +220,8 @@ main() {
     "youtube-music-persistent")
       youtube_music_persistent
       ;;
-    "discipline")
-      discipline
+    "discipline" | "breakwater")
+      general_restriction "$service"
       ;;
     *)
       echo "error: no such service: \"$service\"" >&2
@@ -947,12 +947,7 @@ periodic() {
     git -C "/home/ubuntu/workspace/log" push --set-upstream origin main
   fi
 
-  # Auto allow general services
-  #
-  #   This include Discipline, which means cron apply, cron edit, dnsmasq settings change, git pull, git push, etc. are
-  #   allowed automatically if possible to back up the logs and so forth on a regular basis even if it is not allowed
-  #   manually. It takes 30 - 60 seconds to apply.
-  #
+  # Allow Git updates and log backups when Breakwater's requirements are met.
   auto-unlock general
 
   # Notify each time you achieve your daily digital detox
@@ -1452,21 +1447,33 @@ youtube_music_persistent() {
   esac
 }
 
-discipline() {
+# search-stoppable-observer-daemons looks for literal unit names on cron-daemonctl lines.
+general_daemonctl() {
+  case "$1" in
+    "discipline")
+      cron-daemonctl "$2" observe-discipline-conf "$safe"
+      ;;
+    "breakwater")
+      cron-daemonctl "$2" observe-breakwater-conf "$safe"
+      ;;
+  esac
+}
+
+general_restriction() {
   case "$operation" in
     "deny")
       if { [ "$VAMPIRE" = "1" ] && [ "$(garnish savor)" -gt 0 ] && [ "$MORNING" != "-1" ]; } ||
       [ "$MORNING" = "1" ] || [ "$VAMPIRE" = "-1" ] ||
       [ "$(is_any_kryptonite)" = "true" ]; then
-        cron-daemonctl stop observe-discipline-conf "$safe"
+        general_daemonctl "$1" stop
         return
       fi
 
-      [ "$SOFT" = 1 ] || cron-daemonctl start observe-discipline-conf "$safe"
-      create-dnsmasq-toggle-conf public discipline
+      [ "$SOFT" = 1 ] || general_daemonctl "$1" start
+      create-dnsmasq-toggle-conf public "$1"
       ;;
     "allow")
-      cron-daemonctl stop observe-discipline-conf "$safe"
+      general_daemonctl "$1" stop
       ;;
     *)
       echo "error: no such operation: \"$operation\"" >&2

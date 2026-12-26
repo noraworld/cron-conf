@@ -172,8 +172,8 @@ main() {
         "superman-upstream")
           superman_upstream
           ;;
-        "discipline")
-          discipline
+        "discipline" | "breakwater")
+          unlock_general "$service"
           ;;
         *)
           echo "error: no such service $service" >&2
@@ -388,6 +388,10 @@ all() {
 
   if [ -L /etc/dnsmasq.toggle/discipline.conf ]; then
     sudo unlink /etc/dnsmasq.toggle/discipline.conf
+  fi
+
+  if [ -L /etc/dnsmasq.toggle/breakwater.conf ]; then
+    sudo unlink /etc/dnsmasq.toggle/breakwater.conf
   fi
 
   pause "$waiting_interval" "$WAITING_MESSAGE"
@@ -719,6 +723,14 @@ all() {
   if [ -L /etc/dnsmasq.toggle/discipline.conf ]; then
     error_color
     echo "error: /etc/dnsmasq.toggle/discipline.conf still exists" >&2
+    no_color
+    echo "info: dnsmasq.service: $(sudo systemctl is-active dnsmasq)"
+    not_all_linkage_succeeded=1
+  fi
+
+  if [ -L /etc/dnsmasq.toggle/breakwater.conf ]; then
+    error_color
+    echo "error: /etc/dnsmasq.toggle/breakwater.conf still exists" >&2
     no_color
     echo "info: dnsmasq.service: $(sudo systemctl is-active dnsmasq)"
     not_all_linkage_succeeded=1
@@ -1993,19 +2005,20 @@ superman_upstream() {
   fi
 }
 
-discipline() {
+unlock_general() {
+  path="/etc/dnsmasq.toggle/$1.conf"
   reference_minute=60
   [ "$DRY_RUN" = 1 ] && exit 0
 
   warning_color
-  sudo unlink /etc/dnsmasq.toggle/discipline.conf
+  sudo unlink "$path"
   no_color
 
   pause "$waiting_interval" "$WAITING_MESSAGE"
 
-  if [ -L /etc/dnsmasq.toggle/discipline.conf ]; then
+  if [ -L "$path" ]; then
     error_color
-    echo "error: /etc/dnsmasq.toggle/discipline.conf still exists" >&2
+    echo "error: $path still exists" >&2
     no_color
     echo "info: dnsmasq.service: $(sudo systemctl is-active dnsmasq)"
   else
