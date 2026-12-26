@@ -501,7 +501,7 @@ check_todo() {
         eval "${service_name_for_variable}_skipped=false"
 
         if [ "$todo_quota_refresh" = "true" ]; then
-          # Auto-unlock can release these services seconds apart. Count a
+          # These services can be unlocked at different times. Count a
           # penalty since the previous check even if their checks are staggered.
           case "$service_name_for_variable" in
             discipline|breakwater)

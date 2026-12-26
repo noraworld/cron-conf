@@ -947,12 +947,7 @@ periodic() {
     git -C "/home/ubuntu/workspace/log" push --set-upstream origin main
   fi
 
-  # Auto allow general services
-  #
-  #   This includes Discipline and Breakwater, which means cron apply, cron edit, dnsmasq settings change, git pull, git push, etc. are
-  #   allowed automatically if possible to back up the logs and so forth on a regular basis even if it is not allowed
-  #   manually. It takes 30 - 60 seconds to apply.
-  #
+  # Allow Git updates and log backups when Breakwater's requirements are met.
   auto-unlock general
 
   # Notify each time you achieve your daily digital detox
